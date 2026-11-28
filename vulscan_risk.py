@@ -186,6 +186,22 @@ REMEDIATION_DB = {
             "sudo ufw deny 6379/tcp"
         ]
     },
+    "vnc": {
+        "service": "VNC",
+        "risk_summary": "VNC often uses weak or no passwords and many servers send the session unencrypted.",
+        "steps": [
+            "Never expose VNC directly to the internet",
+            "Tunnel VNC over SSH or a VPN",
+            "Set a strong VNC password and keep the server updated"
+        ],
+        "commands": [
+            "# Block VNC at firewall:",
+            "sudo ufw deny 5900/tcp",
+            "# Tunnel instead:",
+            "ssh -L 5900:localhost:5900 user@remote-server",
+            "# Then connect your VNC client to localhost:5900"
+        ]
+    },
     "snmp": {
         "service": "SNMP",
         "risk_summary": "SNMP v1/v2c uses community strings (essentially plaintext passwords). Can leak full system info.",
@@ -216,7 +232,7 @@ PORT_TO_REMEDIATION = {
     445: "smb",
     139: "smb",
     3389: "rdp",
-    5900: "rdp",
+    5900: "vnc",
     3306: "mysql",
     27017: "mongodb",
     6379: "redis",
@@ -224,30 +240,18 @@ PORT_TO_REMEDIATION = {
 }
 
 
-def compute_risk_score(port, cvss_scores, is_internet_facing=True):
+def compute_risk_score(port, cvss_scores, weak_service=False):
     """
-    Compute a composite risk score for a single port.
-    Formula: max_cvss × port_exposure × internet_factor
-    Capped at 10.0.
+    Composite risk for one port: base x port exposure, capped at 10.
+    Base is the worst CVSS found; with no scored CVEs it is 3.0, or 5.0 for
+    plaintext/weak services (an open Telnet is risky even without a CVE).
     """
-    # Base CVSS — use the highest one, or a default if no CVEs found
-    if cvss_scores:
-        numeric_scores = [s for s in cvss_scores if isinstance(s, (int, float))]
-        max_cvss = max(numeric_scores) if numeric_scores else 3.0
+    numeric = [s for s in cvss_scores if isinstance(s, (int, float))]
+    if numeric:
+        base = max(numeric)
     else:
-        max_cvss = 2.0  # Low baseline if no CVEs
-
-    # Port exposure multiplier
-    exposure = PORT_EXPOSURE.get(port, 1.0)
-
-    # Internet-facing factor
-    inet_factor = 1.2 if is_internet_facing else 0.8
-
-    score = max_cvss * exposure * inet_factor
-    # Normalize to 0-10 scale
-    score = min(score / 2.5, 10.0)
-    score = round(score, 1)
-    return score
+        base = 5.0 if weak_service else 3.0
+    return round(min(base * PORT_EXPOSURE.get(port, 1.0), 10.0), 1)
 
 
 def get_severity(score):
@@ -296,7 +300,7 @@ def assess_risk(scan_results):
                 cvss_scores.append(score)
         
         # Compute risk
-        risk_score = compute_risk_score(port, cvss_scores)
+        risk_score = compute_risk_score(port, cvss_scores, bool(data.get("weakness_warning")))
         severity = get_severity(risk_score)
         remediation = get_remediation(port, data.get("mapped_service"))
         

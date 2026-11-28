@@ -1,3 +1,4 @@
+import ipaddress
 import requests
 import subprocess
 import re
@@ -17,21 +18,6 @@ GEO_PROVIDERS = [
             "longitude": "longitude",
             "isp": "org",
             "asn": "asn",
-        }
-    },
-    {
-        "name": "ip-api.com",
-        "url": "http://ip-api.com/json/{ip}",
-        "map": {
-            "ip": "query",
-            "country": "country",
-            "country_code": "countryCode",
-            "city": "city",
-            "region": "regionName",
-            "latitude": "lat",
-            "longitude": "lon",
-            "isp": "isp",
-            "asn": "as",
         }
     },
     {
@@ -76,7 +62,7 @@ def lookup_geo(ip):
             if resp.status_code == 200:
                 raw = resp.json()
                 # Some providers return error flags
-                if raw.get("error") or raw.get("status") == "fail":
+                if raw.get("error") or raw.get("success") is False:
                     continue
                 
                 geo = {"provider": provider["name"]}
@@ -207,21 +193,8 @@ def get_topology(target_ip, max_hops=20):
 
 
 def _is_private(ip):
-    """Check if an IP is in a private range."""
-    parts = ip.split(".")
-    if len(parts) != 4:
-        return False
+    """True for private, loopback, link-local, CGNAT etc. -- anything not worth a geo lookup."""
     try:
-        first, second = int(parts[0]), int(parts[1])
+        return not ipaddress.ip_address(ip).is_global
     except ValueError:
         return False
-    
-    if first == 10:
-        return True
-    if first == 172 and 16 <= second <= 31:
-        return True
-    if first == 192 and second == 168:
-        return True
-    if first == 127:
-        return True
-    return False

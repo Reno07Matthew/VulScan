@@ -1,56 +1,57 @@
+import ipaddress
 from flask import Flask, request, jsonify, render_template
-from flask_cors import CORS
 from scanner import run_scan
-from vulscan_geo import lookup_geo, get_topology
+from vulscan_geo import get_topology
 from vulscan_risk import assess_risk
-import os
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
-CORS(app)
+
+
+def _clamp(value, lo, hi, cast):
+    return max(lo, min(hi, cast(value)))
+
 
 @app.route("/")
 def index():
     return render_template("index.html")
 
+
 @app.route("/api/scan", methods=["POST"])
 def scan():
-    data = request.json
-    target = data.get("target")
+    data = request.get_json(silent=True) or {}
+    target = (data.get("target") or "").strip()
     ports = data.get("ports")
-    threads = int(data.get("threads", 10))
-    timeout = float(data.get("timeout", 1.0))
-    
+
     if not target:
         return jsonify({"error": "Target is required"}), 400
-    
-    # Run the scan logic
+    if ports and str(ports).strip().lower() == "all":
+        return jsonify({"error": "Full 1-65535 scans are CLI-only; use a range like 1-1024"}), 400
+    try:
+        threads = _clamp(data.get("threads", 10), 1, 100, int)
+        timeout = _clamp(data.get("timeout", 1.0), 0.1, 5.0, float)
+    except (TypeError, ValueError):
+        return jsonify({"error": "threads and timeout must be numbers"}), 400
+
     results = run_scan(target, ports, threads, timeout)
-    
     if "error" in results:
         return jsonify(results), 400
 
-    # Enrich with risk assessment
-    risk_data = assess_risk(results)
-    results["risk"] = risk_data
-        
+    results["risk"] = assess_risk(results)
     return jsonify(results)
+
 
 @app.route("/api/geo", methods=["POST"])
 def geo():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     target_ip = data.get("target_ip")
-    
-    if not target_ip:
-        return jsonify({"error": "target_ip is required"}), 400
-    
-    # Get geo + topology (traceroute may take time)
-    topology_data = get_topology(target_ip)
-    
-    return jsonify(topology_data)
+    try:
+        # Must be a real IP: it is passed to traceroute, so "-flag" input must never get through.
+        target_ip = str(ipaddress.ip_address(target_ip))
+    except ValueError:
+        return jsonify({"error": "target_ip must be a valid IP address"}), 400
+    return jsonify(get_topology(target_ip))
+
 
 if __name__ == "__main__":
-    os.makedirs("static/css", exist_ok=True)
-    os.makedirs("static/js", exist_ok=True)
-    os.makedirs("templates", exist_ok=True)
-    
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    # Localhost only, no debugger: the API runs scans on behalf of whoever can reach it.
+    app.run(host="127.0.0.1", port=5000)

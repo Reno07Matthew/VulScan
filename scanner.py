@@ -1,11 +1,12 @@
 import socket
+import ssl
 import argparse
 import threading
 import re
 import requests
 import time
 import json
-from queue import Queue
+from concurrent.futures import ThreadPoolExecutor
 
 # Threading locks
 print_lock = threading.Lock()
@@ -24,8 +25,10 @@ WEAK_SERVICES = {
 # The top ~100 ports to scan for a fast scan
 TOP_PORTS = [
     21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 443, 445,
-    993, 995, 1723, 3306, 3389, 5900, 8080, 8443
+    993, 995, 1723, 3306, 3389, 5900, 6379, 8080, 8443, 27017
 ]
+
+TLS_PORTS = {443, 993, 995, 8443}
 
 def scan_port(target, port, open_ports, timeout=1.0, debug=False):
     try:
@@ -55,7 +58,14 @@ def grab_banner(target, port, timeout=2.0, debug=False):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(timeout)
         s.connect((target, port))
-        
+
+        if port in TLS_PORTS:
+            # Banner grabbing only, not trust: skip cert checks so self-signed hosts still answer.
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            s = ctx.wrap_socket(s, server_hostname=target)
+
         # Give some services time to send the initial banner
         if port in [80, 443, 8080, 8443]:
             # Send dummy HTTP request
@@ -192,11 +202,33 @@ def lookup_cves(software, version, cpe_hint=None, debug=False):
     
     return []
 
-def worker(target, port_queue, open_ports, timeout, debug):
-    while not port_queue.empty():
-        port = port_queue.get()
-        scan_port(target, port, open_ports, timeout, debug)
-        port_queue.task_done()
+def parse_ports(ports):
+    """'22,80,8000-8100' or 'all' -> sorted unique port list; None -> TOP_PORTS."""
+    if not ports or not str(ports).strip():
+        return TOP_PORTS
+    ports = str(ports).strip().lower()
+    if ports == 'all':
+        return list(range(1, 65536))
+    result = set()
+    try:
+        for part in ports.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if "-" in part:
+                lo, hi = (int(x) for x in part.split("-", 1))
+                result.update(range(lo, hi + 1))
+                bad = [lo, hi]
+            else:
+                result.add(int(part))
+                bad = [int(part)]
+            if any(not 1 <= p <= 65535 for p in bad):
+                raise ValueError
+    except ValueError:
+        raise ValueError("Invalid ports: use e.g. 22,80,443 or 1-1024 (each 1-65535)")
+    if not result:
+        raise ValueError("No ports given")
+    return sorted(result)
 
 def run_scan(target, ports=None, threads=10, timeout=1.0, debug=False):
     try:
@@ -206,30 +238,15 @@ def run_scan(target, ports=None, threads=10, timeout=1.0, debug=False):
             print(f"[DEBUG] {e}")
         return {"error": f"Could not resolve host: {target}"}
 
-    port_list = TOP_PORTS
-    if ports:
-        if ports.lower() == 'all':
-            port_list = range(1, 65536)
-        else:
-            try:
-                port_list = [int(p.strip()) for p in ports.split(",")]
-            except ValueError:
-                return {"error": "Invalid port list format"}
+    try:
+        port_list = parse_ports(ports)
+    except ValueError as e:
+        return {"error": str(e)}
 
     open_ports = []
-    port_queue = Queue()
-
-    for p in port_list:
-        port_queue.put(p)
-
-    threads_list = []
-    for _ in range(threads):
-        thread = threading.Thread(target=worker, args=(target_ip, port_queue, open_ports, timeout, debug))
-        threads_list.append(thread)
-        thread.start()
-
-    for thread in threads_list:
-        thread.join()
+    with ThreadPoolExecutor(max_workers=max(1, int(threads))) as pool:
+        for port in port_list:
+            pool.submit(scan_port, target_ip, port, open_ports, timeout, debug)
 
     open_ports.sort()
     

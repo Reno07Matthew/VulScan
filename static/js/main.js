@@ -116,16 +116,16 @@ document.addEventListener('DOMContentLoaded', () => {
             div.className = 'result-card';
             let sw = '';
             if (d.identified_software) {
-                sw = `<p style="margin-bottom:8px;font-size:0.88rem;font-weight:600;">Detected: <span style="color:var(--success)">${d.identified_software} v${d.identified_version}</span></p>`;
+                sw = `<p style="margin-bottom:8px;font-size:0.88rem;font-weight:600;">Detected: <span style="color:var(--success)">${escapeHtml(d.identified_software)} v${escapeHtml(d.identified_version)}</span></p>`;
             }
             div.innerHTML = `
                 <div class="result-main">
                     <div class="port-info">
-                        <span class="port-number">Port ${port}</span>
-                        <span class="service-badge">${d.mapped_service}</span>
+                        <span class="port-number">Port ${escapeHtml(port)}</span>
+                        <span class="service-badge">${escapeHtml(d.mapped_service)}</span>
                     </div>
                 </div>
-                ${d.weakness_warning ? `<div class="weakness-alert">⚠️ ${d.weakness_warning}</div>` : ''}
+                ${d.weakness_warning ? `<div class="weakness-alert">⚠️ ${escapeHtml(d.weakness_warning)}</div>` : ''}
                 ${d.banner ? `<div class="banner-text">${escapeHtml(d.banner)}</div>` : ''}
                 ${sw}
             `;
@@ -171,12 +171,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const portData = data.open_ports[port];
             let remediationHtml = '';
             if (r.remediation) {
-                const steps = r.remediation.steps.map(s => `<li>${s}</li>`).join('');
+                const steps = r.remediation.steps.map(s => `<li>${escapeHtml(s)}</li>`).join('');
                 const cmds = r.remediation.commands.join('\n');
                 remediationHtml = `
                     <div class="remediation-section">
-                        <div class="remediation-title">🔧 Remediation — ${r.remediation.service}</div>
-                        <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:8px;">${r.remediation.risk_summary}</p>
+                        <div class="remediation-title">🔧 Remediation — ${escapeHtml(r.remediation.service)}</div>
+                        <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:8px;">${escapeHtml(r.remediation.risk_summary)}</p>
                         <ul class="remediation-steps">${steps}</ul>
                         <div class="command-block"><button class="copy-btn" onclick="copyCmd(this)">Copy</button>${escapeHtml(cmds)}</div>
                     </div>
@@ -185,8 +185,8 @@ document.addEventListener('DOMContentLoaded', () => {
             div.innerHTML = `
                 <div class="result-main">
                     <div class="port-info">
-                        <span class="port-number">Port ${port}</span>
-                        <span class="service-badge">${portData ? portData.mapped_service : ''}</span>
+                        <span class="port-number">Port ${escapeHtml(port)}</span>
+                        <span class="service-badge">${escapeHtml(portData ? portData.mapped_service : '')}</span>
                         <span class="severity-badge severity-${r.severity}">${r.severity}</span>
                     </div>
                     <span style="font-family:'JetBrains Mono';font-weight:700;color:var(--accent-color)">${r.risk_score}/10</span>
@@ -219,14 +219,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const scoreClass = getScoreClass(v.score);
             div.innerHTML = `
                 <div class="cve-header">
-                    <span class="cve-id">${v.id}</span>
+                    <span class="cve-id">${escapeHtml(v.id)}</span>
                     <div style="display:flex;gap:6px;align-items:center;">
-                        <span class="service-badge">${v.service}:${v.port}</span>
-                        <span class="cve-score ${scoreClass}">${v.score}</span>
+                        <span class="service-badge">${escapeHtml(v.service)}:${escapeHtml(v.port)}</span>
+                        <span class="cve-score ${scoreClass}">${escapeHtml(v.score)}</span>
                     </div>
                 </div>
-                ${v.software ? `<p style="font-size:0.78rem;color:var(--warning);margin-bottom:4px;">${v.software} v${v.version}</p>` : ''}
-                <p class="cve-desc">${v.description}</p>
+                ${v.software ? `<p style="font-size:0.78rem;color:var(--warning);margin-bottom:4px;">${escapeHtml(v.software)} v${escapeHtml(v.version)}</p>` : ''}
+                <p class="cve-desc">${escapeHtml(v.description)}</p>
             `;
             c.appendChild(div);
         });
@@ -245,6 +245,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify({target_ip: targetIp})
             });
             const geo = await resp.json();
+            if (!resp.ok) throw new Error(geo.error || resp.status);
             renderGeo(geo);
         } catch (e) {
             container.innerHTML = '<div class="empty-state"><div class="icon">❌</div><p>Geo-IP lookup failed.</p></div>';
@@ -259,10 +260,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const tg = geo.target_geo || {};
         let infoHtml = `
             <div class="geo-info-grid">
-                <div class="geo-info-card"><div class="geo-label">Country</div><div class="geo-value">${tg.country || 'N/A'} ${tg.country_code ? '('+tg.country_code+')' : ''}</div></div>
-                <div class="geo-info-card"><div class="geo-label">City / Region</div><div class="geo-value">${tg.city || 'N/A'}, ${tg.region || ''}</div></div>
-                <div class="geo-info-card"><div class="geo-label">ISP</div><div class="geo-value">${tg.isp || 'N/A'}</div></div>
-                <div class="geo-info-card"><div class="geo-label">Coordinates</div><div class="geo-value">${tg.latitude || '?'}, ${tg.longitude || '?'}</div></div>
+                <div class="geo-info-card"><div class="geo-label">Country</div><div class="geo-value">${escapeHtml(tg.country || 'N/A')} ${tg.country_code ? '('+escapeHtml(tg.country_code)+')' : ''}</div></div>
+                <div class="geo-info-card"><div class="geo-label">City / Region</div><div class="geo-value">${escapeHtml(tg.city || 'N/A')}, ${escapeHtml(tg.region || '')}</div></div>
+                <div class="geo-info-card"><div class="geo-label">ISP</div><div class="geo-value">${escapeHtml(tg.isp || 'N/A')}</div></div>
+                <div class="geo-info-card"><div class="geo-label">Coordinates</div><div class="geo-value">${escapeHtml(tg.latitude ?? '?')}, ${escapeHtml(tg.longitude ?? '?')}</div></div>
             </div>
         `;
         let topoHtml = '';
@@ -271,14 +272,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 const geoStr = h.geo && h.geo.country ? `${h.geo.city||''}, ${h.geo.country}` : '';
                 const rtt = h.rtt_ms !== null ? h.rtt_ms + ' ms' : '* * *';
                 return `<div class="hop-line">
-                    <span class="hop-num">${h.hop}</span>
+                    <span class="hop-num">${escapeHtml(h.hop)}</span>
                     <span class="hop-connector">├──</span>
-                    <span class="hop-ip">${h.ip}</span>
-                    <span class="hop-rtt">${rtt}</span>
-                    <span class="hop-geo">${geoStr}</span>
+                    <span class="hop-ip">${escapeHtml(h.ip)}</span>
+                    <span class="hop-rtt">${escapeHtml(rtt)}</span>
+                    <span class="hop-geo">${escapeHtml(geoStr)}</span>
                 </div>`;
             }).join('');
-            topoHtml = `<div class="topology-section"><h3>🗺️ Network Topology (${geo.total_hops} hops)</h3><div class="topology-tree">${lines}</div></div>`;
+            topoHtml = `<div class="topology-section"><h3>🗺️ Network Topology (${escapeHtml(geo.total_hops)} hops)</h3><div class="topology-tree">${lines}</div></div>`;
         } else {
             topoHtml = '<div class="empty-state" style="margin-top:20px"><div class="icon">🔒</div><p>Traceroute unavailable (may require elevated permissions).</p></div>';
         }
@@ -289,7 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Helpers ──
     function escapeHtml(str) {
         const d = document.createElement('div');
-        d.textContent = str;
+        d.textContent = str == null ? '' : String(str);
         return d.innerHTML;
     }
     function getScoreClass(score) {
